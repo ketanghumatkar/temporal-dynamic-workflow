@@ -20,6 +20,7 @@ from typing import Any
 
 import aiohttp
 from temporalio import activity
+from temporalio.exceptions import ApplicationError
 
 from . import repository, templating
 
@@ -81,15 +82,33 @@ async def execute_action(node_input: NodeInput) -> dict[str, Any]:
 
     ``url`` and ``body`` may contain ``{{ trigger.* }}`` references, resolved before the
     call. Returns a summary of the request/response for visibility in the Temporal UI.
+
+    Failure & retry behaviour:
+    - Raising an exception from an activity makes Temporal **retry** it per the workflow's
+      retry policy. The activity is naturally idempotent here (same input each attempt).
+    - HTTP 5xx -> raise a *retryable* ApplicationError (transient server problem).
+    - HTTP 4xx -> raise a *non-retryable* ApplicationError (a bad request won't fix itself).
+    - ``config.simulate.fail_attempts`` lets a demo force the first N attempts to fail and
+      then succeed, to show a transient failure recovering via retries.
     """
     config = node_input.config
     context = {"trigger": node_input.trigger}
+    attempt = activity.info().attempt  # 1-based; increments on each retry.
+
+    # --- Optional data-driven failure simulation (for demoing retries) ---------------
+    simulate = config.get("simulate") or {}
+    fail_attempts = simulate.get("fail_attempts", 0)
+    if attempt <= fail_attempts:
+        msg = f"Simulated transient failure on attempt {attempt} (configured to fail first {fail_attempts})"
+        activity.logger.warning(msg)
+        # A plain raise is retryable -> Temporal schedules the next attempt.
+        raise ApplicationError(msg, type="SimulatedTransientError")
 
     method = config.get("method", "POST").upper()
     url = templating.resolve(config["url"], context)
     body = templating.resolve(config.get("body"), context)
 
-    activity.logger.info("Calling %s %s body=%s", method, url, body)
+    activity.logger.info("Calling %s %s (attempt %d) body=%s", method, url, attempt, body)
 
     timeout = aiohttp.ClientTimeout(total=15)
     async with aiohttp.ClientSession(timeout=timeout) as session:
@@ -100,13 +119,29 @@ async def execute_action(node_input: NodeInput) -> dict[str, Any]:
                 response_payload: Any = await resp.json(content_type=None)
             except Exception:
                 response_payload = text[:500]
+            status = resp.status
 
-            result = {
-                "status": resp.status,
-                "ok": resp.ok,
-                "request": {"method": method, "url": url, "body": body},
-                "response": response_payload,
-            }
+    # --- Turn HTTP error statuses into activity failures so Temporal can retry ---------
+    if status >= 500:
+        # Transient server error -> retryable; Temporal will try again with backoff.
+        raise ApplicationError(
+            f"Upstream returned HTTP {status} from {url} (attempt {attempt})",
+            type="UpstreamServerError",
+        )
+    if 400 <= status < 500:
+        # Client error -> retrying won't help, so fail fast (non-retryable).
+        raise ApplicationError(
+            f"Upstream returned HTTP {status} from {url}",
+            type="UpstreamClientError",
+            non_retryable=True,
+        )
 
-    activity.logger.info("Action %s %s -> HTTP %s", method, url, result["status"])
+    result = {
+        "status": status,
+        "ok": True,
+        "attempt": attempt,
+        "request": {"method": method, "url": url, "body": body},
+        "response": response_payload,
+    }
+    activity.logger.info("Action %s %s -> HTTP %s on attempt %d", method, url, status, attempt)
     return result

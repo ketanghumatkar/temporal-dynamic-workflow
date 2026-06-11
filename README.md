@@ -152,6 +152,24 @@ running.
 A `delay` node's duration is set in its `config` with any mix of
 `days` / `hours` / `minutes` / `seconds`, e.g. `{ "seconds": 5 }` or `{ "hours": 1 }`.
 
+#### Test failure & retry
+
+Activities that raise are retried by Temporal (policy: 3 attempts, 1s initial, exponential
+backoff). HTTP 5xx is retryable; HTTP 4xx is not. An action can also set
+`config.simulate.fail_attempts` to force the first N attempts to fail (for demos).
+
+```bash
+# Transient failure that RECOVERS: fails attempts 1-2, succeeds on attempt 3 -> Completed
+.venv/bin/python -m src.trigger retry-recover-demo '{"order_id": "R-1", "amount": 500}'
+
+# Persistent failure that EXHAUSTS retries: always HTTP 500 -> Failed after 3 attempts
+#   (the trigger script will surface the workflow failure)
+.venv/bin/python -m src.trigger retry-exhaust-demo '{"order_id": "X-1"}'
+```
+
+Open the failed run in the Web UI → **History** to see three `ActivityTaskStarted` /
+`ActivityTaskFailed` pairs with increasing `Attempt`, then the workflow failure.
+
 Each run prints an **execution trace** — every node visited, the condition branch taken, and
 each action's HTTP response. Example (trimmed):
 

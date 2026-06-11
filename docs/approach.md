@@ -209,3 +209,12 @@ touching the engine.
   delay → TestSandraj). Verified live: the short-delay path completed in ~6s; the long-delay
   path entered `RUNNING` on a pending 1-hour timer (no blocking/resource use) and was then
   terminated for the demo.
+- **Failure & retry** — Made `execute_action` turn failures into activity errors so Temporal
+  retries them per the workflow retry policy (`maximum_attempts=3`, 1s initial interval,
+  exponential backoff): HTTP 5xx → *retryable* `ApplicationError`; HTTP 4xx → *non-retryable*
+  (won't fix itself). Added a data-driven `config.simulate.fail_attempts` to force the first
+  N attempts to fail (using `activity.info().attempt`). Two examples: `retry-recover-demo`
+  (flaky charge fails attempts 1–2, succeeds on attempt 3 → workflow **Completed**) and
+  `retry-exhaust-demo` (always-500 endpoint → 3 attempts exhausted → workflow **Failed** with
+  `UpstreamServerError`). Verified both live. (Activities must be idempotent since they may
+  run multiple times — true here, as each attempt sends the same request.)

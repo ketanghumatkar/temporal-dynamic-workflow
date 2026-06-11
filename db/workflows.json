@@ -185,5 +185,61 @@
         "next": null
       }
     ]
+  },
+  {
+    "id": "retry-recover-demo",
+    "name": "Retry demo - transient failure recovers",
+    "start_node": "trigger_order",
+    "nodes": [
+      {
+        "id": "trigger_order",
+        "type": "trigger",
+        "name": "Order received",
+        "next": "action_flaky_charge"
+      },
+      {
+        "id": "action_flaky_charge",
+        "type": "action",
+        "name": "Charge payment (flaky gateway)",
+        "config": {
+          "method": "POST",
+          "url": "https://httpbin.org/post",
+          "body": {
+            "order_id": "{{ trigger.order_id }}",
+            "amount": "{{ trigger.amount }}"
+          },
+          "simulate": {
+            "fail_attempts": 2
+          }
+        },
+        "next": null
+      }
+    ]
+  },
+  {
+    "id": "retry-exhaust-demo",
+    "name": "Retry demo - persistent failure exhausts retries",
+    "start_node": "trigger_order",
+    "nodes": [
+      {
+        "id": "trigger_order",
+        "type": "trigger",
+        "name": "Order received",
+        "next": "action_broken_endpoint"
+      },
+      {
+        "id": "action_broken_endpoint",
+        "type": "action",
+        "name": "Call broken endpoint (always 500)",
+        "config": {
+          "method": "POST",
+          "url": "https://httpbin.org/status/500",
+          "body": {
+            "order_id": "{{ trigger.order_id }}"
+          }
+        },
+        "next": null
+      }
+    ]
   }
 ]
