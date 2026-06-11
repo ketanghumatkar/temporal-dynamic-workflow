@@ -29,31 +29,155 @@ A workflow is a graph of **nodes**. There are three node types:
 
 ```
 .
-├── db/                 # JSON "database" of saved workflow definitions
+├── db/
+│   └── workflows.json  # JSON "database": an array of workflow definitions
 ├── src/
 │   ├── shared.py       # constants (Temporal host, task queue)
-│   ├── repository.py   # loads workflow JSON from the db        (Step 2)
-│   ├── activities.py   # condition + action activities          (Step 3)
-│   ├── workflow.py     # generic dynamic workflow engine        (Step 4)
-│   ├── worker.py       # hosts the workflow + activities         (Step 5)
-│   └── trigger.py      # fires a trigger / starts an execution   (Step 5)
+│   ├── repository.py   # load/save workflow definitions from the JSON db
+│   ├── templating.py   # resolves {{ trigger.* }} references at runtime
+│   ├── activities.py   # load-definition + evaluate_condition + execute_action
+│   ├── workflow.py     # the single generic DynamicWorkflow engine
+│   ├── worker.py       # hosts the workflow + activities
+│   └── trigger.py      # fires a trigger / starts an execution
+├── docs/approach.md    # design notes + step-by-step changelog
 └── requirements.txt
 ```
 
 ## Prerequisites
 
-- Python 3.11+
-- Temporal CLI (`brew install temporal`)
+- **Python 3.11+**
+- **Temporal CLI** — `brew install temporal`
 
-## Running
+---
+
+## Setup (one time)
 
 ```bash
-# 1. Start the local Temporal dev server (Web UI at http://localhost:8233)
-temporal server start-dev
+# from the project root
+# 1. create a virtualenv
+python3 -m venv .venv
 
-# 2. In another terminal, start the worker
+# 2. install dependencies (temporalio + aiohttp)
+.venv/bin/python -m pip install -r requirements.txt
+```
+
+Verify the install:
+
+```bash
+.venv/bin/python -c "import temporalio; print('temporalio', temporalio.__version__)"
+```
+
+---
+
+## Running the POC
+
+You need **three** terminals: the Temporal server, the worker, and the trigger.
+
+### Terminal 1 — start the Temporal dev server
+
+```bash
+temporal server start-dev --ip 127.0.0.1
+```
+
+- gRPC endpoint: `127.0.0.1:7233`
+- **Web UI: http://localhost:8233** (watch executions here)
+
+> The code connects to `127.0.0.1:7233` (see `src/shared.py`). We use `127.0.0.1`
+> rather than `localhost` so the client never resolves to IPv6 `::1`, which the dev
+> server does not listen on.
+
+Check it is healthy:
+
+```bash
+temporal operator cluster health --address 127.0.0.1:7233   # -> SERVING
+```
+
+### Terminal 2 — start the worker
+
+The worker registers the generic workflow + activities and polls the task queue. Leave it
+running.
+
+```bash
 .venv/bin/python -m src.worker
+# -> Worker started on task queue 'workflow-engine-task-queue'. Waiting for workflows...
+```
 
-# 3. In another terminal, fire a trigger
+> You do **not** need to restart the worker when you add or edit a workflow in
+> `db/workflows.json` — definitions are pure data, loaded at runtime by an activity.
+
+### Terminal 3 — fire a trigger to test
+
+`src/trigger.py` takes two optional args: a **workflow id** and a **trigger payload** (JSON).
+
+```bash
+# default demo run (order-routing, amount=250)
 .venv/bin/python -m src.trigger
 ```
+
+#### Test the `order-routing` workflow (condition: amount > 100)
+
+```bash
+# YES branch -> high-value action
+.venv/bin/python -m src.trigger order-routing '{"order_id": "A-99", "amount": 250}'
+
+# NO branch -> standard action
+.venv/bin/python -m src.trigger order-routing '{"order_id": "B-7", "amount": 40}'
+```
+
+#### Test the `contact-routing` workflow (condition: country == "US")
+
+```bash
+# YES branch -> Call API "Snap"
+.venv/bin/python -m src.trigger contact-routing '{"contact_id": "c-101", "email": "alice@acme.com", "country": "US"}'
+
+# NO branch -> Call API "TestSandraj"
+.venv/bin/python -m src.trigger contact-routing '{"contact_id": "c-102", "email": "raj@acme.in", "country": "IN"}'
+```
+
+Each run prints an **execution trace** — every node visited, the condition branch taken, and
+each action's HTTP response. Example (trimmed):
+
+```json
+{
+  "workflow_id": "contact-routing",
+  "steps": 3,
+  "trace": [
+    { "node": "trigger_contact_created", "type": "trigger" },
+    { "node": "cond_contact_field", "type": "condition", "result": true, "branch": "yes" },
+    { "node": "action_call_snap", "type": "action",
+      "response": { "status": 200, "ok": true, "request": { "...": "..." } } }
+  ]
+}
+```
+
+### Inspect runs in Temporal
+
+```bash
+temporal workflow list --address 127.0.0.1:7233
+```
+
+…or open the Web UI at **http://localhost:8233** to see each execution, its inputs/outputs,
+and every activity call.
+
+---
+
+## Adding your own workflow (no code needed)
+
+1. Open `db/workflows.json` (a JSON array of workflow definitions).
+2. Append a new object with `id`, `name`, `start_node`, and a `nodes` array. Each node is a
+   `trigger` (→ `next`), `condition` (→ `yes`/`no`), or `action` (→ `next` / `null`).
+   Use `{{ trigger.<field> }}` to pull values from the trigger payload.
+3. Fire it: `.venv/bin/python -m src.trigger <your-workflow-id> '<trigger-json>'`.
+
+See `docs/approach.md` for the full schema, edge rules, and design rationale.
+
+---
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---------|-----|
+| Trigger command hangs forever | The worker (Terminal 2) isn't running, or it's on a different task queue. |
+| `failed to connect` / `Connection refused` | The Temporal dev server (Terminal 1) isn't running, or use `--address 127.0.0.1:7233`. |
+| `Workflow 'x' not found` | The `workflow_id` doesn't match an `id` in `db/workflows.json`. |
+| Action returns a non-200 / times out | The action's target URL is unreachable; activities auto-retry 3× then fail. |
