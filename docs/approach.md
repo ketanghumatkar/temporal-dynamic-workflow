@@ -142,7 +142,7 @@ touching the engine.
 | 1 | Environment: Temporal CLI + dev server, Python venv, `temporalio` SDK, scaffold | ✅ Done |
 | 2 | JSON schema + sample workflow + JSON "database" loader (`repository.py`) | ✅ Done |
 | 3 | Activities: `evaluate_condition`, `execute_action` (HTTP) + loader + templating | ✅ Done |
-| 4 | Generic dynamic workflow engine (`workflow.py`) | ⬜ Pending |
+| 4 | Generic dynamic workflow engine (`workflow.py`) | ✅ Done |
 | 5 | Worker + trigger script; end-to-end run | ⬜ Pending |
 | 6 | UI to visually build & save workflows | ⬜ Pending |
 
@@ -166,3 +166,12 @@ touching the engine.
   summary). Activity inputs use a shared `NodeInput(config, trigger)` dataclass. Verified
   templating type-preservation, embedded substitution, nested-dict resolution, and clean
   module import.
+- **Step 4** — Wrote `src/workflow.py` with the single generic `DynamicWorkflow`. It loads
+  the definition via the loader activity, indexes the node array by id, then walks the graph
+  from `start_node`: `trigger` follows `next`; `condition` calls `evaluate_condition` and
+  follows the `yes`/`no` edge on the bool; `action` calls `execute_action` and follows
+  `next`; a `null` edge ends the run. Activities use a 30s timeout + 3-attempt retry; a
+  `_MAX_STEPS` guard protects against cyclic definitions. Returns an execution trace (each
+  node visited, condition branch taken, action responses). Activity imports use
+  `workflow.unsafe.imports_passed_through()` to keep `aiohttp` out of the determinism
+  sandbox. Verified the module imports cleanly.
