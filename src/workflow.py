@@ -33,6 +33,20 @@ with workflow.unsafe.imports_passed_through():
 # Safety valve against a malformed definition that cycles forever.
 _MAX_STEPS = 1000
 
+
+def _delay_duration(config: dict[str, Any]) -> timedelta:
+    """Build a timedelta from a delay node's config.
+
+    Supports any combination of ``days``/``hours``/``minutes``/``seconds`` keys. This is a
+    pure function, so it is safe to run inside deterministic workflow code.
+    """
+    return timedelta(
+        days=config.get("days", 0),
+        hours=config.get("hours", 0),
+        minutes=config.get("minutes", 0),
+        seconds=config.get("seconds", 0),
+    )
+
 # Default activity options. Actions hit third-party APIs, so retries matter.
 _ACTIVITY_TIMEOUT = timedelta(seconds=30)
 _RETRY = RetryPolicy(maximum_attempts=3, initial_interval=timedelta(seconds=1))
@@ -99,6 +113,21 @@ class DynamicWorkflow:
                 )
                 # Follow the yes/no edge.
                 current_id = node[branch]
+
+            elif node_type == "delay":
+                # Durable timer via Temporal — NOT an activity. Survives worker restarts
+                # and costs nothing while waiting, so "long" delays (hours/days) are safe.
+                duration = _delay_duration(node["config"])
+                workflow.logger.info("Delaying for %s at node %s", duration, current_id)
+                trace.append(
+                    {
+                        "node": current_id,
+                        "type": "delay",
+                        "duration_seconds": duration.total_seconds(),
+                    }
+                )
+                await workflow.sleep(duration)
+                current_id = node.get("next")
 
             elif node_type == "action":
                 response = await workflow.execute_activity(

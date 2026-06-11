@@ -61,6 +61,15 @@ trigger fires ──▶ DynamicWorkflow(definition_id, payload)
 | `trigger`   | workflow start input   | Not an activity; it is the entry point + payload. |
 | `condition` | `evaluate_condition` activity | Returns bool; engine branches on `yes`/`no` edge. |
 | `action`    | `execute_action` activity     | Performs side effects, e.g. HTTP request. |
+| `delay`     | `workflow.sleep` (durable timer) | NOT an activity. Pauses the run for a configured duration; survives worker restarts and consumes no resources while waiting, so hour/day-long delays are reliable. |
+
+### Why `delay` is a durable timer, not an activity
+
+A naive engine would "sleep" inside an activity, tying up a worker thread and breaking if
+the process restarts. Temporal provides **durable timers**: `await workflow.sleep(duration)`
+records the timer in history and the workflow is unloaded until it fires. A "short delay" (5s)
+and a "long delay" (1 hour, 3 days, …) use the exact same mechanism — only the duration
+differs. The delay node's config accepts any mix of `days` / `hours` / `minutes` / `seconds`.
 
 ## JSON definition schema (finalized in Step 2)
 
@@ -114,6 +123,10 @@ node. The array is ordered (natural for a UI); the engine indexes it by `id` to 
 | `trigger`   | `next`               | The single node to run after the trigger fires. |
 | `condition` | `yes`, `no`          | `yes` when the expression is true, `no` when false. |
 | `action`    | `next`               | Next node, or `null` to end the workflow. |
+| `delay`     | `next`               | After the timer fires, the next node (or `null` to end). |
+
+A `delay` node's `config` specifies the duration, e.g. `{ "seconds": 5 }` (short) or
+`{ "hours": 1 }` (long); keys `days`/`hours`/`minutes`/`seconds` are summed.
 
 ### Templating
 
@@ -190,3 +203,9 @@ touching the engine.
   code or worker changes — proving the engine is fully data-driven: a new business workflow
   is just a new JSON entry. (`country=US` → Snap → HTTP 200; `country=IN` → TestSandraj →
   HTTP 200.)
+- **Delay node type** — Added a `delay` node implemented with Temporal's durable timer
+  (`await workflow.sleep(...)`), not an activity. Config accepts `days`/`hours`/`minutes`/
+  `seconds`. Added the `contact-nurture` example (yes → short 5s delay → Snap; no → long 1h
+  delay → TestSandraj). Verified live: the short-delay path completed in ~6s; the long-delay
+  path entered `RUNNING` on a pending 1-hour timer (no blocking/resource use) and was then
+  terminated for the demo.

@@ -7,16 +7,18 @@ interprets the JSON at runtime — no new code per workflow.
 
 ## Concepts
 
-A workflow is a graph of **nodes**. There are three node types:
+A workflow is a graph of **nodes**. There are four node types:
 
 | Node type   | Maps to Temporal | Purpose |
 |-------------|------------------|---------|
 | `trigger`   | workflow start   | Entry point; execution begins when the trigger fires. |
 | `condition` | activity         | Evaluates an expression → `true` / `false`, branches to `yes`/`no`. |
 | `action`    | activity         | Does work, e.g. calls a third-party HTTP API. |
+| `delay`     | durable timer    | Pauses the run for a configured duration (short or long) before continuing. |
 
-> In Temporal terms each node is executed as an **activity** (Temporal's word for a unit
-> of work / a "node").
+> `condition` and `action` nodes run as **activities** (Temporal's word for a unit of work).
+> A `delay` node uses a **durable timer** (`workflow.sleep`) — it survives worker restarts
+> and uses no resources while waiting, so an hour/day-long delay is reliable.
 
 ## Execution model
 
@@ -134,6 +136,22 @@ running.
 .venv/bin/python -m src.trigger contact-routing '{"contact_id": "c-102", "email": "raj@acme.in", "country": "IN"}'
 ```
 
+#### Test the `contact-nurture` workflow (delays: short 5s / long 1h)
+
+```bash
+# YES branch -> SHORT delay (5s) -> Call API "Snap"   (run completes in ~6s)
+.venv/bin/python -m src.trigger contact-nurture '{"contact_id": "c-201", "country": "US"}'
+
+# NO branch -> LONG delay (1 hour) -> Call API "TestSandraj"
+#   This will stay RUNNING for an hour (durable timer). Watch it in the Web UI, then
+#   cancel it when you're done — you do NOT need to wait:
+#   temporal workflow terminate --address 127.0.0.1:7233 --workflow-id <id>
+.venv/bin/python -m src.trigger contact-nurture '{"contact_id": "c-301", "country": "IN"}'
+```
+
+A `delay` node's duration is set in its `config` with any mix of
+`days` / `hours` / `minutes` / `seconds`, e.g. `{ "seconds": 5 }` or `{ "hours": 1 }`.
+
 Each run prints an **execution trace** — every node visited, the condition branch taken, and
 each action's HTTP response. Example (trimmed):
 
@@ -165,8 +183,8 @@ and every activity call.
 
 1. Open `db/workflows.json` (a JSON array of workflow definitions).
 2. Append a new object with `id`, `name`, `start_node`, and a `nodes` array. Each node is a
-   `trigger` (→ `next`), `condition` (→ `yes`/`no`), or `action` (→ `next` / `null`).
-   Use `{{ trigger.<field> }}` to pull values from the trigger payload.
+   `trigger` (→ `next`), `condition` (→ `yes`/`no`), `action` (→ `next` / `null`), or
+   `delay` (→ `next`). Use `{{ trigger.<field> }}` to pull values from the trigger payload.
 3. Fire it: `.venv/bin/python -m src.trigger <your-workflow-id> '<trigger-json>'`.
 
 See `docs/approach.md` for the full schema, edge rules, and design rationale.
