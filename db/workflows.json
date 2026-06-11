@@ -1,0 +1,57 @@
+{
+  "order-routing": {
+    "id": "order-routing",
+    "name": "Order routing workflow",
+    "start_node": "trigger_order",
+    "nodes": {
+      "trigger_order": {
+        "id": "trigger_order",
+        "type": "trigger",
+        "name": "Order received",
+        "next": "cond_amount"
+      },
+      "cond_amount": {
+        "id": "cond_amount",
+        "type": "condition",
+        "name": "Is amount greater than 100?",
+        "config": {
+          "left": "{{ trigger.amount }}",
+          "operator": ">",
+          "right": 100
+        },
+        "yes": "action_high_value",
+        "no": "action_standard"
+      },
+      "action_high_value": {
+        "id": "action_high_value",
+        "type": "action",
+        "name": "Notify high-value endpoint",
+        "config": {
+          "method": "POST",
+          "url": "https://httpbin.org/post",
+          "body": {
+            "tier": "high",
+            "order_id": "{{ trigger.order_id }}",
+            "amount": "{{ trigger.amount }}"
+          }
+        },
+        "next": null
+      },
+      "action_standard": {
+        "id": "action_standard",
+        "type": "action",
+        "name": "Notify standard endpoint",
+        "config": {
+          "method": "POST",
+          "url": "https://httpbin.org/post",
+          "body": {
+            "tier": "standard",
+            "order_id": "{{ trigger.order_id }}",
+            "amount": "{{ trigger.amount }}"
+          }
+        },
+        "next": null
+      }
+    }
+  }
+}

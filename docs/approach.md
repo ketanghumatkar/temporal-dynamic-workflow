@@ -62,28 +62,70 @@ trigger fires ──▶ DynamicWorkflow(definition_id, payload)
 | `condition` | `evaluate_condition` activity | Returns bool; engine branches on `yes`/`no` edge. |
 | `action`    | `execute_action` activity     | Performs side effects, e.g. HTTP request. |
 
-## JSON definition shape (draft — finalized in Step 2)
+## JSON definition schema (finalized in Step 2)
+
+A workflow is an object with an `id`, `name`, a `start_node` (must be the trigger), and a
+`nodes` map keyed by node id. Each node carries its `type` and the edges to the next node.
 
 ```jsonc
 {
-  "id": "lead-scoring",
-  "name": "Lead scoring workflow",
-  "start_node": "n_trigger",
+  "id": "order-routing",
+  "name": "Order routing workflow",
+  "start_node": "trigger_order",
   "nodes": {
-    "n_trigger":   { "type": "trigger",   "next": "n_cond" },
-    "n_cond":      { "type": "condition", "config": {...}, "yes": "n_yes", "no": "n_no" },
-    "n_yes":       { "type": "action",    "config": {...}, "next": null },
-    "n_no":        { "type": "action",    "config": {...}, "next": null }
+    "trigger_order": {
+      "type": "trigger",
+      "next": "cond_amount"            // single outgoing edge
+    },
+    "cond_amount": {
+      "type": "condition",
+      "config": {                      // a simple left/operator/right expression
+        "left":  "{{ trigger.amount }}",  // template ref into the trigger payload
+        "operator": ">",                  // > < >= <= == !=
+        "right": 100
+      },
+      "yes": "action_high_value",      // edge taken when condition is true
+      "no":  "action_standard"         // edge taken when condition is false
+    },
+    "action_high_value": {
+      "type": "action",
+      "config": {                      // an HTTP call to a third-party API
+        "method": "POST",
+        "url": "https://httpbin.org/post",
+        "body": { "tier": "high", "amount": "{{ trigger.amount }}" }
+      },
+      "next": null                     // null = end of workflow
+    }
   }
 }
 ```
+
+### Edge rules
+
+| Node type   | Edge field(s)        | Meaning |
+|-------------|----------------------|---------|
+| `trigger`   | `next`               | The single node to run after the trigger fires. |
+| `condition` | `yes`, `no`          | `yes` when the expression is true, `no` when false. |
+| `action`    | `next`               | Next node, or `null` to end the workflow. |
+
+### Templating
+
+String values of the form `{{ trigger.<field> }}` are resolved against the trigger payload
+at runtime (e.g. `{{ trigger.amount }}` → the `amount` passed when the workflow started).
+This is what makes conditions and action bodies *data-driven* off the trigger input.
+
+### The "database"
+
+`db/workflows.json` is a single JSON object mapping `workflow_id → definition`. All access
+goes through `src/repository.py` (`get_workflow`, `save_workflow`, `list_workflows`), so it
+can be swapped for a real database later without touching the engine.
 
 ## Build plan & status
 
 | Step | Description | Status |
 |------|-------------|--------|
 | 1 | Environment: Temporal CLI + dev server, Python venv, `temporalio` SDK, scaffold | ✅ Done |
-| 2 | JSON schema + sample workflow + JSON "database" loader (`repository.py`) | ⬜ Pending |
+| 2 | JSON schema + sample workflow + JSON "database" loader (`repository.py`) | ✅ Done |
 | 3 | Activities: `evaluate_condition`, `execute_action` (HTTP) | ⬜ Pending |
 | 4 | Generic dynamic workflow engine (`workflow.py`) | ⬜ Pending |
 | 5 | Worker + trigger script; end-to-end run | ⬜ Pending |
@@ -95,3 +137,8 @@ trigger fires ──▶ DynamicWorkflow(definition_id, payload)
   `temporalio 1.28.0` + `aiohttp`. Scaffolded `src/` and `db/`, `shared.py` (Temporal host +
   task queue constants), `requirements.txt`, `.gitignore`, `README.md`. Verified the local
   dev server starts and reports `SERVING` (gRPC `localhost:7233`, Web UI `localhost:8233`).
+- **Step 2** — Finalized the JSON workflow schema (trigger/condition/action nodes with
+  `next`/`yes`/`no` edges and `{{ trigger.* }}` templating). Added the sample
+  `order-routing` workflow to `db/workflows.json`. Wrote `src/repository.py`
+  (`get_workflow` / `save_workflow` / `list_workflows`) as the single access point to the
+  JSON database. Verified the loader reads the sample correctly.
