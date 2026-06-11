@@ -64,20 +64,23 @@ trigger fires ──▶ DynamicWorkflow(definition_id, payload)
 
 ## JSON definition schema (finalized in Step 2)
 
-A workflow is an object with an `id`, `name`, a `start_node` (must be the trigger), and a
-`nodes` map keyed by node id. Each node carries its `type` and the edges to the next node.
+A workflow is an object with an `id`, `name`, a `start_node` (the trigger's id), and a
+`nodes` **array**. Each node carries its own `id`, its `type`, and the edges to the next
+node. The array is ordered (natural for a UI); the engine indexes it by `id` to walk edges.
 
 ```jsonc
 {
   "id": "order-routing",
   "name": "Order routing workflow",
   "start_node": "trigger_order",
-  "nodes": {
-    "trigger_order": {
+  "nodes": [
+    {
+      "id": "trigger_order",
       "type": "trigger",
       "next": "cond_amount"            // single outgoing edge
     },
-    "cond_amount": {
+    {
+      "id": "cond_amount",
       "type": "condition",
       "config": {                      // a simple left/operator/right expression
         "left":  "{{ trigger.amount }}",  // template ref into the trigger payload
@@ -87,7 +90,8 @@ A workflow is an object with an `id`, `name`, a `start_node` (must be the trigge
       "yes": "action_high_value",      // edge taken when condition is true
       "no":  "action_standard"         // edge taken when condition is false
     },
-    "action_high_value": {
+    {
+      "id": "action_high_value",
       "type": "action",
       "config": {                      // an HTTP call to a third-party API
         "method": "POST",
@@ -96,9 +100,12 @@ A workflow is an object with an `id`, `name`, a `start_node` (must be the trigge
       },
       "next": null                     // null = end of workflow
     }
-  }
+  ]
 }
 ```
+
+> `nodes` is an array; `repository.index_nodes(definition)` builds a `{node_id: node}` map
+> for O(1) edge lookup inside the engine.
 
 ### Edge rules
 

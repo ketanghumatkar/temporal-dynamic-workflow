@@ -61,10 +61,20 @@ def save_workflow(definition: dict[str, Any]) -> str:
     return workflow_id
 
 
+def index_nodes(definition: dict[str, Any]) -> dict[str, Any]:
+    """Index a definition's ``nodes`` array by node id for O(1) lookup.
+
+    The definition stores ``nodes`` as an ordered array (natural for a UI). The engine
+    walks edges by id, so it indexes the array into a {node_id: node} map once up front.
+    """
+    return {node["id"]: node for node in definition["nodes"]}
+
+
 if __name__ == "__main__":
     # Quick manual check: `python -m src.repository`
     print("Saved workflows:")
     for summary in list_workflows():
         print(f"  - {summary['id']}: {summary['name']}")
         wf = get_workflow(summary["id"])
-        print(f"      start_node: {wf['start_node']}, nodes: {list(wf['nodes'])}")
+        node_ids = [node["id"] for node in wf["nodes"]]
+        print(f"      start_node: {wf['start_node']}, nodes: {node_ids}")
