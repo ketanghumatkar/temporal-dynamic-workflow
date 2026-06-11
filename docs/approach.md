@@ -218,3 +218,13 @@ touching the engine.
   `retry-exhaust-demo` (always-500 endpoint → 3 attempts exhausted → workflow **Failed** with
   `UpstreamServerError`). Verified both live. (Activities must be idempotent since they may
   run multiple times — true here, as each attempt sends the same request.)
+- **Time-based (scheduled) trigger** — Besides event triggers, a workflow can be triggered
+  *when a time occurs*. Added `src/schedule.py` using Temporal **Schedules** (the reliable,
+  cluster-side way to start workflows on a time spec — not a sleeping process). One schedule
+  starts the same `DynamicWorkflow` with a workflow id + trigger payload on its spec:
+  `--every SECONDS` (interval), `--cron "EXPR"`, or `--at HH:MM` (daily calendar). Plus
+  `list` / `trigger` (fire once now) / `delete`. Verified live: created an every-30s
+  schedule, manually triggered it, and confirmed automatic time-based fires
+  (`scheduled-contact-routing-<fire-time>` executions, `ActionCounts.Total` incrementing,
+  `NextRunTime` advancing), then deleted it. Each fire is an ordinary execution, so delays /
+  conditions / retries all apply the same way.

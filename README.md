@@ -40,7 +40,10 @@ A workflow is a graph of **nodes**. There are four node types:
 │   ├── activities.py   # load-definition + evaluate_condition + execute_action
 │   ├── workflow.py     # the single generic DynamicWorkflow engine
 │   ├── worker.py       # hosts the workflow + activities
-│   └── trigger.py      # fires a trigger / starts an execution
+│   ├── trigger.py      # event trigger / starts an execution on demand
+│   └── schedule.py     # time-based trigger via Temporal Schedules
+├── scripts/
+│   └── demo_traffic.py # fires varied runs to populate the Web UI for observation
 ├── docs/approach.md    # design notes + step-by-step changelog
 └── requirements.txt
 ```
@@ -169,6 +172,31 @@ backoff). HTTP 5xx is retryable; HTTP 4xx is not. An action can also set
 
 Open the failed run in the Web UI → **History** to see three `ActivityTaskStarted` /
 `ActivityTaskFailed` pairs with increasing `Attempt`, then the workflow failure.
+
+#### Test a time-based (scheduled) trigger
+
+Besides event triggers, a workflow can be triggered *when a time occurs*, via Temporal
+**Schedules**. `src/schedule.py` creates a schedule that starts the same `DynamicWorkflow`
+on a time spec — an interval, a cron expression, or a daily time.
+
+```bash
+# fire every 30 seconds (easy to watch auto-trigger in the Web UI)
+.venv/bin/python -m src.schedule create sched-contacts contact-routing '{"contact_id":"s1","country":"US"}' --every 30
+
+# OR daily at 09:30 (server local time)
+.venv/bin/python -m src.schedule create sched-daily order-routing '{"order_id":"D1","amount":250}' --at 09:30
+
+# OR a cron expression (every minute here)
+.venv/bin/python -m src.schedule create sched-cron contact-routing '{"contact_id":"c1","country":"IN"}' --cron "* * * * *"
+
+.venv/bin/python -m src.schedule list                 # list schedules
+.venv/bin/python -m src.schedule trigger sched-contacts   # fire once, immediately
+.venv/bin/python -m src.schedule delete sched-contacts    # stop & remove the schedule
+```
+
+Each fire starts a new execution named `scheduled-<workflow-id>-<fire-time>`. In the Web UI,
+open the **Schedules** tab to see the spec, recent actions, and the next run time.
+(Remember to `delete` an `--every` schedule when done so it stops spawning runs.)
 
 Each run prints an **execution trace** — every node visited, the condition branch taken, and
 each action's HTTP response. Example (trimmed):
