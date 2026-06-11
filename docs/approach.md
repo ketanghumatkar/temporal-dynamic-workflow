@@ -141,7 +141,7 @@ touching the engine.
 |------|-------------|--------|
 | 1 | Environment: Temporal CLI + dev server, Python venv, `temporalio` SDK, scaffold | ✅ Done |
 | 2 | JSON schema + sample workflow + JSON "database" loader (`repository.py`) | ✅ Done |
-| 3 | Activities: `evaluate_condition`, `execute_action` (HTTP) | ⬜ Pending |
+| 3 | Activities: `evaluate_condition`, `execute_action` (HTTP) + loader + templating | ✅ Done |
 | 4 | Generic dynamic workflow engine (`workflow.py`) | ⬜ Pending |
 | 5 | Worker + trigger script; end-to-end run | ⬜ Pending |
 | 6 | UI to visually build & save workflows | ⬜ Pending |
@@ -156,4 +156,13 @@ touching the engine.
   `next`/`yes`/`no` edges and `{{ trigger.* }}` templating). Added the sample
   `order-routing` workflow to `db/workflows.json`. Wrote `src/repository.py`
   (`get_workflow` / `save_workflow` / `list_workflows`) as the single access point to the
-  JSON database. Verified the loader reads the sample correctly.
+  JSON database. Verified the loader reads the sample correctly. *(Schema later refined: the
+  database is an array of workflows, and each workflow's `nodes` is an array.)*
+- **Step 3** — Added `src/templating.py` (resolves `{{ trigger.* }}` references, preserving
+  types for whole-string refs). Wrote `src/activities.py` with three Temporal activities:
+  `load_workflow_definition` (file I/O loader), `evaluate_condition` (resolves a
+  `left <op> right` expression to a bool; ops `> < >= <= == !=`), and `execute_action`
+  (makes the configured third-party HTTP call via `aiohttp`, returns a request/response
+  summary). Activity inputs use a shared `NodeInput(config, trigger)` dataclass. Verified
+  templating type-preservation, embedded substitution, nested-dict resolution, and clean
+  module import.
