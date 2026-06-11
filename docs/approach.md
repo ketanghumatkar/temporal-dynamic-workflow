@@ -143,7 +143,7 @@ touching the engine.
 | 2 | JSON schema + sample workflow + JSON "database" loader (`repository.py`) | ✅ Done |
 | 3 | Activities: `evaluate_condition`, `execute_action` (HTTP) + loader + templating | ✅ Done |
 | 4 | Generic dynamic workflow engine (`workflow.py`) | ✅ Done |
-| 5 | Worker + trigger script; end-to-end run | ⬜ Pending |
+| 5 | Worker + trigger script; end-to-end run | ✅ Done |
 | 6 | UI to visually build & save workflows | ⬜ Pending |
 
 ## Changelog
@@ -175,3 +175,11 @@ touching the engine.
   node visited, condition branch taken, action responses). Activity imports use
   `workflow.unsafe.imports_passed_through()` to keep `aiohttp` out of the determinism
   sandbox. Verified the module imports cleanly.
+- **Step 5** — Wrote `src/worker.py` (registers `DynamicWorkflow` + the 3 activities on the
+  task queue) and `src/trigger.py` (fires a trigger: starts the workflow with a
+  `workflow_id` + payload, prints the trace). Set `TEMPORAL_HOST` to `127.0.0.1:7233` to
+  avoid IPv6 `localhost` mismatch. **Ran end-to-end against the live dev server:**
+  - `{"amount": 250}` → condition `true` → `yes` → high-value action → HTTP 200 (tier `high`).
+  - `{"amount": 40}`  → condition `false` → `no` → standard action → HTTP 200 (tier `standard`).
+  Both executions show as **Completed** in `temporal workflow list` and the Web UI. The same
+  generic workflow ran both paths purely from the JSON definition + trigger payload.
