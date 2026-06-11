@@ -123,9 +123,17 @@ This is what makes conditions and action bodies *data-driven* off the trigger in
 
 ### The "database"
 
-`db/workflows.json` is a single JSON object mapping `workflow_id → definition`. All access
-goes through `src/repository.py` (`get_workflow`, `save_workflow`, `list_workflows`), so it
-can be swapped for a real database later without touching the engine.
+`db/workflows.json` is a JSON **array** of workflow definitions. All access goes through
+`src/repository.py` (`get_workflow`, `save_workflow`, `list_workflows`) — `get`/`save` match
+on each definition's `id` field — so it can be swapped for a real database later without
+touching the engine.
+
+```jsonc
+[
+  { "id": "order-routing", "name": "...", "start_node": "...", "nodes": [ ... ] }
+  // more workflows appended here
+]
+```
 
 ## Build plan & status
 

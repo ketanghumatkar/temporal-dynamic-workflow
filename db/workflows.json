@@ -1,5 +1,5 @@
-{
-  "order-routing": {
+[
+  {
     "id": "order-routing",
     "name": "Order routing workflow",
     "start_node": "trigger_order",
@@ -54,4 +54,4 @@
       }
     ]
   }
-}
+]
