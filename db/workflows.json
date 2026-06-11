@@ -53,5 +53,63 @@
         "next": null
       }
     ]
+  },
+  {
+    "id": "contact-routing",
+    "name": "Contact routing workflow",
+    "start_node": "trigger_contact_created",
+    "nodes": [
+      {
+        "id": "trigger_contact_created",
+        "type": "trigger",
+        "name": "Contact Created",
+        "event": "contact.created",
+        "next": "cond_contact_field"
+      },
+      {
+        "id": "cond_contact_field",
+        "type": "condition",
+        "name": "Check Contact Field",
+        "config": {
+          "left": "{{ trigger.country }}",
+          "operator": "==",
+          "right": "US"
+        },
+        "yes": "action_call_snap",
+        "no": "action_call_testsandraj"
+      },
+      {
+        "id": "action_call_snap",
+        "type": "action",
+        "name": "Call API - Snap",
+        "config": {
+          "method": "POST",
+          "url": "https://httpbin.org/post",
+          "body": {
+            "api": "Snap",
+            "contact_id": "{{ trigger.contact_id }}",
+            "email": "{{ trigger.email }}",
+            "country": "{{ trigger.country }}"
+          }
+        },
+        "next": null
+      },
+      {
+        "id": "action_call_testsandraj",
+        "type": "action",
+        "name": "Call API - TestSandraj",
+        "config": {
+          "method": "POST",
+          "url": "https://httpbin.org/post",
+          "body": {
+            "api": "TestSandraj",
+            "contact_id": "{{ trigger.contact_id }}",
+            "email": "{{ trigger.email }}",
+            "country": "{{ trigger.country }}"
+          }
+        },
+        "next": null
+      }
+    ]
   }
 ]

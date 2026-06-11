@@ -144,7 +144,7 @@ touching the engine.
 | 3 | Activities: `evaluate_condition`, `execute_action` (HTTP) + loader + templating | ✅ Done |
 | 4 | Generic dynamic workflow engine (`workflow.py`) | ✅ Done |
 | 5 | Worker + trigger script; end-to-end run | ✅ Done |
-| 6 | UI to visually build & save workflows | ⬜ Pending |
+| 6 | UI to visually build & save workflows | ⏭️ Skipped (JSON file is enough for the POC) |
 
 ## Changelog
 
@@ -183,3 +183,10 @@ touching the engine.
   - `{"amount": 40}`  → condition `false` → `no` → standard action → HTTP 200 (tier `standard`).
   Both executions show as **Completed** in `temporal workflow list` and the Web UI. The same
   generic workflow ran both paths purely from the JSON definition + trigger payload.
+- **Step 6 (skipped)** — A visual UI is not needed for the POC; editing `db/workflows.json`
+  directly is sufficient. Added a second realistic example, `contact-routing`, to the
+  database: **Contact Created → Check Contact Field (`country == "US"`) → Yes: Call API
+  "Snap" / No: Call API "TestSandraj"**. Ran both branches against the live worker with NO
+  code or worker changes — proving the engine is fully data-driven: a new business workflow
+  is just a new JSON entry. (`country=US` → Snap → HTTP 200; `country=IN` → TestSandraj →
+  HTTP 200.)
