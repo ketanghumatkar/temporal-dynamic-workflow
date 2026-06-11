@@ -5,6 +5,13 @@ A proof-of-concept for a **UI-buildable, data-driven workflow engine** running o
 file acting as the "database") and executed by a single **generic** Temporal workflow that
 interprets the JSON at runtime — no new code per workflow.
 
+## Demo
+
+A screen recording walks through the engine end-to-end. The file
+(`media/temporal-workflow-demo.mov`, ~205 MB) is kept locally but **not committed** — it
+exceeds GitHub's 100 MB file limit. To version it, compress it under 100 MB or use
+[Git LFS](https://git-lfs.com/).
+
 ## Concepts
 
 A workflow is a graph of **nodes**. There are four node types:
