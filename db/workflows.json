@@ -241,5 +241,101 @@
         "next": null
       }
     ]
+  },
+  {
+    "id": "support-ticket-triage",
+    "name": "Agentic support ticket triage",
+    "start_node": "trigger_ticket",
+    "nodes": [
+      {
+        "id": "trigger_ticket",
+        "type": "trigger",
+        "name": "Support ticket created",
+        "event": "ticket.created",
+        "next": "agent_triage"
+      },
+      {
+        "id": "agent_triage",
+        "type": "agent",
+        "name": "Triage agent (LLM)",
+        "config": {
+          "model": "claude-opus-4-8",
+          "system": "You are a support triage assistant. Read the ticket and decide its category, priority, whether it must be escalated to a human on-call engineer, and a one-line summary.",
+          "prompt": "Customer tier: {{ trigger.customer_tier }}\nSubject: {{ trigger.subject }}\nMessage: {{ trigger.message }}",
+          "output_schema": {
+            "type": "object",
+            "properties": {
+              "category": {
+                "type": "string",
+                "enum": ["billing", "technical", "account", "general"]
+              },
+              "priority": {
+                "type": "string",
+                "enum": ["low", "medium", "high", "urgent"]
+              },
+              "escalate": {
+                "type": "boolean"
+              },
+              "summary": {
+                "type": "string"
+              }
+            },
+            "required": ["category", "priority", "escalate", "summary"],
+            "additionalProperties": false
+          },
+          "output_key": "triage",
+          "mock_output": {
+            "category": "{{ trigger.category_hint }}",
+            "priority": "high",
+            "escalate": "{{ trigger.escalate_hint }}",
+            "summary": "Triage for ticket: {{ trigger.subject }}"
+          }
+        },
+        "next": "cond_escalate"
+      },
+      {
+        "id": "cond_escalate",
+        "type": "condition",
+        "name": "Should escalate?",
+        "config": {
+          "left": "{{ triage.escalate }}",
+          "operator": "==",
+          "right": true
+        },
+        "yes": "action_page_oncall",
+        "no": "action_auto_reply"
+      },
+      {
+        "id": "action_page_oncall",
+        "type": "action",
+        "name": "Page on-call engineer",
+        "config": {
+          "method": "POST",
+          "url": "https://httpbin.org/post",
+          "body": {
+            "api": "PagerOnCall",
+            "category": "{{ triage.category }}",
+            "priority": "{{ triage.priority }}",
+            "summary": "{{ triage.summary }}"
+          }
+        },
+        "next": null
+      },
+      {
+        "id": "action_auto_reply",
+        "type": "action",
+        "name": "Send auto-reply",
+        "config": {
+          "method": "POST",
+          "url": "https://httpbin.org/post",
+          "body": {
+            "api": "AutoReply",
+            "category": "{{ triage.category }}",
+            "summary": "{{ triage.summary }}"
+          }
+        },
+        "next": null
+      }
+    ]
   }
 ]

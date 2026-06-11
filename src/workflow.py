@@ -27,6 +27,7 @@ with workflow.unsafe.imports_passed_through():
         NodeInput,
         evaluate_condition,
         execute_action,
+        execute_agent,
         load_workflow_definition,
     )
 
@@ -74,7 +75,10 @@ class DynamicWorkflow:
 
         # 2. Index the node array by id so we can follow edges in O(1).
         nodes = {node["id"]: node for node in definition["nodes"]}
-        trigger = wf_input.trigger
+
+        # The execution context that templates resolve against. Starts with the trigger
+        # payload; agent nodes add their decisions under their output_key as we go.
+        context: dict[str, Any] = {"trigger": wf_input.trigger}
 
         # 3. Walk the graph from the trigger, node by node, until an edge points nowhere.
         trace: list[dict[str, Any]] = []
@@ -103,7 +107,7 @@ class DynamicWorkflow:
             elif node_type == "condition":
                 result = await workflow.execute_activity(
                     evaluate_condition,
-                    NodeInput(config=node["config"], trigger=trigger),
+                    NodeInput(config=node["config"], context=context),
                     start_to_close_timeout=_ACTIVITY_TIMEOUT,
                     retry_policy=_RETRY,
                 )
@@ -132,11 +136,33 @@ class DynamicWorkflow:
             elif node_type == "action":
                 response = await workflow.execute_activity(
                     execute_action,
-                    NodeInput(config=node["config"], trigger=trigger),
+                    NodeInput(config=node["config"], context=context),
                     start_to_close_timeout=_ACTIVITY_TIMEOUT,
                     retry_policy=_RETRY,
                 )
                 trace.append({"node": current_id, "type": "action", "response": response})
+                current_id = node.get("next")
+
+            elif node_type == "agent":
+                # Agentic node: an LLM makes a structured decision, merged into the context
+                # so later condition/action nodes can branch on it.
+                agent_result = await workflow.execute_activity(
+                    execute_agent,
+                    NodeInput(config=node["config"], context=context),
+                    start_to_close_timeout=_ACTIVITY_TIMEOUT,
+                    retry_policy=_RETRY,
+                )
+                output_key = node["config"].get("output_key", "agent")
+                context[output_key] = agent_result["decision"]
+                trace.append(
+                    {
+                        "node": current_id,
+                        "type": "agent",
+                        "output_key": output_key,
+                        "decision": agent_result["decision"],
+                        "mocked": agent_result.get("mocked", False),
+                    }
+                )
                 current_id = node.get("next")
 
             else:
@@ -145,7 +171,7 @@ class DynamicWorkflow:
         workflow.logger.info("Workflow %s finished in %d step(s)", wf_input.workflow_id, steps)
         return {
             "workflow_id": wf_input.workflow_id,
-            "trigger": trigger,
+            "trigger": wf_input.trigger,
             "steps": steps,
             "trace": trace,
         }

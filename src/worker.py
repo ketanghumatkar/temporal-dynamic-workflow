@@ -15,7 +15,12 @@ import logging
 from temporalio.client import Client
 from temporalio.worker import Worker
 
-from .activities import evaluate_condition, execute_action, load_workflow_definition
+from .activities import (
+    evaluate_condition,
+    execute_action,
+    execute_agent,
+    load_workflow_definition,
+)
 from .shared import TASK_QUEUE, TEMPORAL_HOST
 from .workflow import DynamicWorkflow
 
@@ -34,6 +39,7 @@ async def main() -> None:
             load_workflow_definition,
             evaluate_condition,
             execute_action,
+            execute_agent,
         ],
     )
 

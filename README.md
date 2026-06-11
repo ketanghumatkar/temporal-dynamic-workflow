@@ -15,6 +15,7 @@ A workflow is a graph of **nodes**. There are four node types:
 | `condition` | activity         | Evaluates an expression → `true` / `false`, branches to `yes`/`no`. |
 | `action`    | activity         | Does work, e.g. calls a third-party HTTP API. |
 | `delay`     | durable timer    | Pauses the run for a configured duration (short or long) before continuing. |
+| `agent`     | activity (LLM)   | Calls Claude to make a structured decision; stored in context for downstream nodes to branch on. |
 
 > `condition` and `action` nodes run as **activities** (Temporal's word for a unit of work).
 > A `delay` node uses a **durable timer** (`workflow.sleep`) — it survives worker restarts
@@ -173,14 +174,40 @@ backoff). HTTP 5xx is retryable; HTTP 4xx is not. An action can also set
 Open the failed run in the Web UI → **History** to see three `ActivityTaskStarted` /
 `ActivityTaskFailed` pairs with increasing `Attempt`, then the workflow failure.
 
-#### Test a time-based (scheduled) trigger
+#### Test the `support-ticket-triage` workflow (agentic / LLM node)
+
+This workflow uses an **`agent`** node — Claude reads the ticket and returns a structured
+decision (`category`, `priority`, `escalate`, `summary`); a condition then branches on
+`{{ triage.escalate }}`.
+
+- **With a real key:** `export ANTHROPIC_API_KEY=sk-ant-...` and Claude makes the decision.
+- **Without a key (offline):** the node falls back to its `mock_output`, so the POC still
+  runs. The example uses `escalate_hint` / `category_hint` from the trigger to drive the mock.
+
+```bash
+# ESCALATE -> page on-call
+.venv/bin/python -m src.trigger support-ticket-triage '{"subject":"Production outage","message":"API returning 500s","customer_tier":"enterprise","category_hint":"technical","escalate_hint":true}'
+
+# NO ESCALATE -> auto-reply
+.venv/bin/python -m src.trigger support-ticket-triage '{"subject":"How do I reset my password?","message":"Cannot find the reset link","customer_tier":"free","category_hint":"account","escalate_hint":false}'
+```
+
+(With a real key, drop the `*_hint` fields — Claude decides `escalate`/`category` itself.)
+
+---
+
+## Starting a time-based (scheduled) trigger
 
 Besides event triggers, a workflow can be triggered *when a time occurs*, via Temporal
 **Schedules**. `src/schedule.py` creates a schedule that starts the same `DynamicWorkflow`
 on a time spec — an interval, a cron expression, or a daily time.
 
+> **Prerequisites:** the Temporal dev server (Terminal 1) **and** the worker (Terminal 2)
+> must be running. The schedule itself is stored in the Temporal server and keeps firing
+> even if the trigger script exits — only the worker needs to stay up to execute each run.
+
 ```bash
-# fire every 30 seconds (easy to watch auto-trigger in the Web UI)
+# Start a schedule that fires every 30 seconds (easy to watch auto-trigger in the Web UI)
 .venv/bin/python -m src.schedule create sched-contacts contact-routing '{"contact_id":"s1","country":"US"}' --every 30
 
 # OR daily at 09:30 (server local time)
@@ -189,6 +216,7 @@ on a time spec — an interval, a cron expression, or a daily time.
 # OR a cron expression (every minute here)
 .venv/bin/python -m src.schedule create sched-cron contact-routing '{"contact_id":"c1","country":"IN"}' --cron "* * * * *"
 
+# Manage schedules
 .venv/bin/python -m src.schedule list                 # list schedules
 .venv/bin/python -m src.schedule trigger sched-contacts   # fire once, immediately
 .venv/bin/python -m src.schedule delete sched-contacts    # stop & remove the schedule
@@ -196,7 +224,7 @@ on a time spec — an interval, a cron expression, or a daily time.
 
 Each fire starts a new execution named `scheduled-<workflow-id>-<fire-time>`. In the Web UI,
 open the **Schedules** tab to see the spec, recent actions, and the next run time.
-(Remember to `delete` an `--every` schedule when done so it stops spawning runs.)
+**Remember to `delete` an `--every` schedule when done** so it stops spawning runs.
 
 Each run prints an **execution trace** — every node visited, the condition branch taken, and
 each action's HTTP response. Example (trimmed):
@@ -229,8 +257,9 @@ and every activity call.
 
 1. Open `db/workflows.json` (a JSON array of workflow definitions).
 2. Append a new object with `id`, `name`, `start_node`, and a `nodes` array. Each node is a
-   `trigger` (→ `next`), `condition` (→ `yes`/`no`), `action` (→ `next` / `null`), or
-   `delay` (→ `next`). Use `{{ trigger.<field> }}` to pull values from the trigger payload.
+   `trigger` (→ `next`), `condition` (→ `yes`/`no`), `action` (→ `next` / `null`),
+   `delay` (→ `next`), or `agent` (→ `next`). Use `{{ trigger.<field> }}` to pull values
+   from the trigger payload, and `{{ <output_key>.<field> }}` for an agent node's decision.
 3. Fire it: `.venv/bin/python -m src.trigger <your-workflow-id> '<trigger-json>'`.
 
 See `docs/approach.md` for the full schema, edge rules, and design rationale.

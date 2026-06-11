@@ -62,6 +62,25 @@ trigger fires ──▶ DynamicWorkflow(definition_id, payload)
 | `condition` | `evaluate_condition` activity | Returns bool; engine branches on `yes`/`no` edge. |
 | `action`    | `execute_action` activity     | Performs side effects, e.g. HTTP request. |
 | `delay`     | `workflow.sleep` (durable timer) | NOT an activity. Pauses the run for a configured duration; survives worker restarts and consumes no resources while waiting, so hour/day-long delays are reliable. |
+| `agent`     | `execute_agent` activity (calls Claude) | An LLM makes a *structured decision* (validated against a JSON schema via tool use). The decision is merged into the context so downstream nodes can branch on it. Makes the engine **agentic**. |
+
+### The `agent` node — LLM-driven decisions
+
+Where a `condition` node uses a fixed `left <op> right` rule, an `agent` node asks an LLM
+(Claude, default `claude-opus-4-8`) to read a templated prompt and return a **structured
+decision** object. Structured output is obtained via **tool use**: the activity exposes one
+`strict` tool whose `input_schema` is the node's `output_schema` and forces `tool_choice` to
+it, so the returned arguments are schema-valid. The decision is stored in the execution
+context under the node's `output_key` (e.g. `triage`), so a later condition can branch on
+`{{ triage.escalate }}` and actions can use `{{ triage.summary }}`.
+
+Config: `model` (optional), `system` (optional), `prompt` (required), `output_schema`
+(required), `output_key` (default `agent`), and `mock_output` (used only when
+`ANTHROPIC_API_KEY` is unset, so the POC runs offline — with a real key Claude is called).
+
+This required generalizing activity input from `trigger` to a richer **`context`** dict
+(`{"trigger": ..., "<output_key>": <agent decision>, ...}`) that all `{{ ... }}` templates
+resolve against — so agent outputs flow to downstream condition/action nodes.
 
 ### Why `delay` is a durable timer, not an activity
 
@@ -228,3 +247,13 @@ touching the engine.
   (`scheduled-contact-routing-<fire-time>` executions, `ActionCounts.Total` incrementing,
   `NextRunTime` advancing), then deleted it. Each fire is an ordinary execution, so delays /
   conditions / retries all apply the same way.
+- **Agentic node type** — Added an `agent` node (`execute_agent` activity) that calls Claude
+  (default `claude-opus-4-8`) to make a structured decision, obtained via **tool use** (one
+  `strict` tool whose `input_schema` is the node's `output_schema`, forced with
+  `tool_choice`). Generalized activity input from `trigger` to a richer **`context`** dict so
+  the decision (stored under `output_key`) flows to downstream nodes via `{{ <key>.* }}`.
+  Added the `support-ticket-triage` example: trigger → **agent** (category/priority/escalate/
+  summary) → condition on `{{ triage.escalate }}` → page on-call (yes) / auto-reply (no). The
+  node supports an offline `mock_output` (used when `ANTHROPIC_API_KEY` is unset) so the POC
+  runs end-to-end without a key; verified both branches live in mock mode. Used the Anthropic
+  Python SDK (`AsyncAnthropic`, `messages.create` with a strict tool).
